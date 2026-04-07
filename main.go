@@ -26,26 +26,26 @@ func main() {
 
 	flag.Usage = func() {
 		fmt.Printf(`
-ontirs v%s — Scraper y viewer de Obligaciones Negociables (inversoy.com.ar)
+ontir v%s — Scraper y viewer de Obligaciones Negociables (inversoy.com.ar)
 
 USO:
-  ontirs [flags]
+  ontir [flags]
 
 FLAGS:
 `, version)
 		flag.PrintDefaults()
 		fmt.Printf(`
 EJEMPLOS:
-  ontirs --version
-  ontirs --fetch                          # scrapea con FixedDiscovery (25 páginas)
-  ontirs --fetch --dynamic                # scrapea con DynamicDiscovery
-  ontirs --fetch --pages 50              # FixedDiscovery con 50 páginas
-  ontirs --fetch --dynamic --max-pages 200
-  ontirs --fetch --file mi_output.csv    # guardar en otro archivo
-  ontirs --view                           # viewer interactivo del CSV
-  ontirs --view --file otro.csv          # viewer de otro archivo
-  ontirs --ticker ARC1O                  # buscar una ON en el CSV
-  ontirs --ticker ARC1O --output arc.csv # exportar esa ON a CSV
+  ontir --version
+  ontir --fetch                          # scrapea con FixedDiscovery (25 páginas)
+  ontir --fetch --dynamic                # scrapea con DynamicDiscovery
+  ontir --fetch --pages 50              # FixedDiscovery con 50 páginas
+  ontir --fetch --dynamic --max-pages 200
+  ontir --fetch --file mi_output.csv    # guardar en otro archivo
+  ontir --view                           # viewer interactivo del CSV
+  ontir --view --file otro.csv          # viewer de otro archivo
+  ontir --ticker ARC1O                  # buscar una ON en el CSV
+  ontir --ticker ARC1O --output arc.csv # exportar esa ON a CSV
 
 VIEWER (teclas):
   ↑ ↓ j k     mover cursor
@@ -61,7 +61,7 @@ VIEWER (teclas):
 
 	// ── --version ──────────────────────────────────────────────────────────────
 	if *showVersion {
-		fmt.Printf("ontirs v%s\n", version)
+		fmt.Printf("ontir v%s\n", version)
 		os.Exit(0)
 	}
 
@@ -89,7 +89,7 @@ VIEWER (teclas):
 		var all []StockField
 		for i, s := range symbols {
 			fmt.Printf("  [%d/%d] %s\n", i+1, len(symbols), s)
-			bonds := scrapeBond(s)
+			bonds := scrapeStockField(s)
 			if len(bonds) == 0 {
 				fmt.Printf("         (sin datos)\n")
 				continue
