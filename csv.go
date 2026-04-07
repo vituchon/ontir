@@ -22,7 +22,7 @@ func writeCSV(bonds []StockField, filename string) error {
 
 	w.Write([]string{"Symbol", "Name", "Value"})
 	for _, b := range bonds {
-		w.Write([]string{b.Symbol, b.Name, b.Value})
+		w.Write([]string{b.Ticker, b.Name, b.Value})
 	}
 	return w.Error()
 }
@@ -54,7 +54,7 @@ func readCSV(filename string) ([]StockField, error) {
 			continue
 		}
 		bonds = append(bonds, StockField{
-			Symbol: record[0],
+			Ticker: record[0],
 			Name:   record[1],
 			Value:  record[2],
 		})
@@ -66,7 +66,7 @@ func readCSV(filename string) ([]StockField, error) {
 func filterByTicker(bonds []StockField, ticker string) []StockField {
 	var result []StockField
 	for _, b := range bonds {
-		if b.Symbol == ticker {
+		if b.Ticker == ticker {
 			result = append(result, b)
 		}
 	}

@@ -7,7 +7,7 @@ import (
 
 // DiscoveryStrategy es la interfaz del patrón Strategy.
 // Cada implementación decide cómo y cuándo dejar de paginar.
-type DiscoveryStrategy interface {
+type TickerDiscoveryStrategy interface {
 	Discover() []string
 	Name() string
 }
@@ -16,20 +16,20 @@ type DiscoveryStrategy interface {
 // Recorre exactamente N páginas, sin importar si el contenido se repite.
 // Simple, predecible, igual al comportamiento original del programa.
 
-type FixedDiscovery struct {
+type FixedTickerDiscovery struct {
 	Pages int
 	Delay time.Duration
 }
 
-func NewFixedDiscovery(pages int) *FixedDiscovery {
-	return &FixedDiscovery{Pages: pages, Delay: 300 * time.Millisecond}
+func NewFixedDiscovery(pages int) *FixedTickerDiscovery {
+	return &FixedTickerDiscovery{Pages: pages, Delay: 300 * time.Millisecond}
 }
 
-func (f *FixedDiscovery) Name() string {
+func (f *FixedTickerDiscovery) Name() string {
 	return fmt.Sprintf("FixedDiscovery(%d páginas)", f.Pages)
 }
 
-func (f *FixedDiscovery) Discover() []string {
+func (f *FixedTickerDiscovery) Discover() []string {
 	seen := map[string]bool{}
 	var symbols []string
 
@@ -60,21 +60,20 @@ func (f *FixedDiscovery) Discover() []string {
 // está reciclando → cortamos. Es más robusto que comparar strings
 // de página completos porque no depende del orden de aparición.
 
-type DynamicDiscovery struct {
+type DynamicTickerDiscovery struct {
 	MaxPages int
 	Delay    time.Duration
 }
 
-func NewDynamicDiscovery(maxPages int) *DynamicDiscovery {
-	return &DynamicDiscovery{MaxPages: maxPages, Delay: 300 * time.Millisecond}
+func NewDynamicDiscovery(maxPages int) *DynamicTickerDiscovery {
+	return &DynamicTickerDiscovery{MaxPages: maxPages, Delay: 300 * time.Millisecond}
 }
 
-func (d *DynamicDiscovery) Name() string {
+func (d *DynamicTickerDiscovery) Name() string {
 	return fmt.Sprintf("DynamicDiscovery(max %d páginas)", d.MaxPages)
 }
 
-func (d *DynamicDiscovery) Discover() []string {
-	// bondTicker: nombre formal de un instrumento bursátil
+func (d *DynamicTickerDiscovery) Discover() []string {
 	seenByTicker := map[string]bool{}
 	var tickers []string
 

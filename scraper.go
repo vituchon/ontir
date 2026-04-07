@@ -11,32 +11,6 @@ import (
 
 const userAgent = "Mozilla/5.0"
 
-func formatValue(name, value string) string {
-	if percentageFields[name] {
-		v := strings.TrimSuffix(strings.TrimSpace(value), "%")
-		if v == "NaN" || v == "" {
-			return ""
-		}
-		var f float64
-		if _, err := fmt.Sscanf(v, "%f", &f); err != nil {
-			return value
-		}
-		// "7.55%" — Sheets con "Convertir texto en números" lo lee como 0.0755
-		return fmt.Sprintf("%.2f%%", f)
-	}
-
-	if dateFields[name] {
-		// "DD/MM/YYYY" → "YYYY-MM-DD" (ISO 8601)
-		parts := strings.Split(value, "/")
-		if len(parts) == 3 {
-			return parts[2] + "-" + parts[1] + "-" + parts[0]
-		}
-		return value
-	}
-
-	return value
-}
-
 func fetchHTML(url string) string {
 	req, _ := http.NewRequest("GET", url, nil)
 	req.Header.Set("User-Agent", userAgent)
@@ -114,7 +88,13 @@ func extractDL(html string) string {
 	return html[start : start+end]
 }
 
-func scrapeStockField(bondTicker string) []StockField {
+type StockField struct {
+	Ticker string // Nombre identificatorio de un instrumento bursátil
+	Name   string
+	Value  string
+}
+
+func scrapeStockFields(bondTicker string) []StockField {
 	url := "https://www.inversoy.com.ar/bonos/" + bondTicker
 	html := fetchHTML(url)
 	dl := extractDL(html)
@@ -128,7 +108,7 @@ func scrapeStockField(bondTicker string) []StockField {
 		value := clean(m[2])
 		if name != "" && value != "" {
 			result = append(result, StockField{
-				Symbol: bondTicker,
+				Ticker: bondTicker,
 				Name:   name,
 				Value:  formatValue(name, value),
 			})
@@ -148,4 +128,30 @@ var dateFields = map[string]bool{
 	"Fecha de emisión":      true,
 	"Fecha de vencimiento":  true,
 	"Próxima fecha de pago": true,
+}
+
+func formatValue(name, value string) string {
+	if percentageFields[name] {
+		v := strings.TrimSuffix(strings.TrimSpace(value), "%")
+		if v == "NaN" || v == "" {
+			return ""
+		}
+		var f float64
+		if _, err := fmt.Sscanf(v, "%f", &f); err != nil {
+			return value
+		}
+		// "7.55%" — Sheets con "Convertir texto en números" lo lee como 0.0755
+		return fmt.Sprintf("%.2f%%", f)
+	}
+
+	if dateFields[name] {
+		// "DD/MM/YYYY" → "YYYY-MM-DD" (ISO 8601)
+		parts := strings.Split(value, "/")
+		if len(parts) == 3 {
+			return parts[2] + "-" + parts[1] + "-" + parts[0]
+		}
+		return value
+	}
+
+	return value
 }

@@ -62,24 +62,24 @@ VIEWER (teclas):
 
 	// ── --fetch ────────────────────────────────────────────────────────────────
 	if *doFetch {
-		delayDur := time.Duration(*delay) * time.Millisecond
+		_delay := time.Duration(*delay) * time.Millisecond
 
-		var strategy DiscoveryStrategy
+		var discoveryStrategy TickerDiscoveryStrategy
 		if *dynamic {
 			fmt.Printf("Estrategia: DynamicDiscovery (max %d páginas)\n", *maxPages)
-			d := NewDynamicDiscovery(*maxPages)
-			d.Delay = delayDur
-			strategy = d
+			dynamic := NewDynamicDiscovery(*maxPages)
+			dynamic.Delay = _delay
+			discoveryStrategy = dynamic
 		} else {
 			fmt.Printf("Estrategia: FixedDiscovery (%d páginas)\n", *pages)
-			f := NewFixedDiscovery(*pages)
-			f.Delay = delayDur
-			strategy = f
+			fixed := NewFixedDiscovery(*pages)
+			fixed.Delay = _delay
+			discoveryStrategy = fixed
 		}
 
 		fmt.Println("Descubriendo ONs...")
-		symbols := strategy.Discover()
-		fmt.Printf("Total ONs encontradas: %d\n\n", len(symbols))
+		bondTickers := discoveryStrategy.Discover()
+		fmt.Printf("Total ONs encontradas: %d\n\n", len(bondTickers))
 
 		mode := "Camino A"
 		if *doCashflow {
@@ -87,59 +87,58 @@ VIEWER (teclas):
 		}
 		fmt.Printf("%s — scrapeando...\n", mode)
 
-		var all []StockField
+		var allFields []StockField
 
-		for i, bondTicker := range symbols {
-			fmt.Printf("  [%d/%d] %s", i+1, len(symbols), bondTicker)
+		for i, bondTicker := range bondTickers {
+			fmt.Printf("  [%d/%d] %s", i+1, len(bondTickers), bondTicker)
+			// TODO: extract in function to calculate field for a given ticker, for example: func calculatedStockFields(ticker string) []StockField { ... }
 
 			// Camino A: sumario
-			fields := scrapeStockField(bondTicker)
+			fields := scrapeStockFields(bondTicker) // TODO: ejercicio, pensar como se podria combinar dos trabajos independientes, (1) descubrir ON  y  (2) calcular lo datos para una ON. Escenario donde la concurrencia sin duda aportería performance y throughput
 			if len(fields) == 0 {
 				fmt.Printf(" → sin datos\n")
-				time.Sleep(delayDur)
 				continue
 			}
 
 			// extraer paridad para usarla como precio en Camino B
 			var buyPrice float64
-			for _, f := range fields {
-				if f.Name == "Paridad" && f.Value != "" {
+			for _, field := range fields {
+				if field.Name == "Paridad" && field.Value != "" {
 					var p float64
-					fmt.Sscanf(f.Value, "%f%%", &p)
+					fmt.Sscanf(field.Value, "%f%%", &p)
 					buyPrice = p / 100
 				}
 			}
 
 			// Camino B: insertar TIR_calculada justo después de TIR
 			if *doCashflow {
-				tirCalc := calcTIRForTicker(bondTicker, buyPrice, *vn)
-				var enriched []StockField
-				for _, f := range fields {
-					enriched = append(enriched, f)
-					if f.Name == "TIR" {
-						if tirCalc != nil {
-							enriched = append(enriched, *tirCalc)
-							fmt.Printf(" → TIR_calculada: %s\n", tirCalc.Value)
+				calculatedTirField := calcTIRForTicker(bondTicker, buyPrice, *vn)
+				var _fields []StockField // voy copiando campo a campo, y cuando llego a TIR agrego el campo de TIR_CALCUDADA
+				for _, field := range fields {
+					_fields = append(_fields, field)
+					if field.Name == "TIR" {
+						if calculatedTirField != nil {
+							_fields = append(_fields, *calculatedTirField)
+							fmt.Printf(" → TIR_calculada: %s\n", calculatedTirField.Value)
 						} else {
 							fmt.Printf(" → TIR_calculada: no disponible\n")
 						}
 					}
 				}
-				fields = enriched
+				fields = _fields
 			} else {
 				fmt.Printf("\n")
 			}
 
-			all = append(all, fields...)
-			time.Sleep(delayDur)
+			allFields = append(allFields, fields...)
 		}
 
 		outFile := *file
-		if err := writeCSV(all, outFile); err != nil {
+		if err := writeCSV(allFields, outFile); err != nil {
 			fmt.Fprintf(os.Stderr, "Error escribiendo CSV: %v\n", err)
 			os.Exit(1)
 		}
-		fmt.Printf("\n✓ Listo [%s]: %s (%d instrumentos)\n", mode, outFile, len(symbols))
+		fmt.Printf("\n✓ Listo [%s]: %s (%d instrumentos)\n", mode, outFile, len(bondTickers))
 		return
 	}
 
@@ -164,7 +163,7 @@ VIEWER (teclas):
 			bonds, err := readCSV(*file)
 			if err == nil {
 				for _, b := range bonds {
-					if b.Symbol == bondTicker && b.Name == "Paridad" {
+					if b.Ticker == bondTicker && b.Name == "Paridad" {
 						var p float64
 						fmt.Sscanf(b.Value, "%f%%", &p)
 						if p > 0 {
@@ -214,7 +213,7 @@ func calcTIRForTicker(bondTicker string, buyPrice float64, vn float64) *StockFie
 	if buyPrice == 0 {
 		buyPrice = 1.0
 	}
-	entries, err := FetchCashflows(bondTicker)
+	entries, err := FetchCashflowEntries(bondTicker)
 	if err != nil || len(entries) == 0 {
 		return nil
 	}
@@ -223,7 +222,7 @@ func calcTIRForTicker(bondTicker string, buyPrice float64, vn float64) *StockFie
 		return nil
 	}
 	return &StockField{
-		Symbol: bondTicker,
+		Ticker: bondTicker,
 		Name:   "TIR_calculada",
 		Value:  fmt.Sprintf("%.2f%%", tir*100),
 	}
@@ -232,7 +231,7 @@ func calcTIRForTicker(bondTicker string, buyPrice float64, vn float64) *StockFie
 // runCashflow es el punto de entrada del Camino B standalone.
 func runCashflow(bondTicker string, price float64, vn float64) {
 	fmt.Printf("Scrapeando cupones de %s...\n", bondTicker)
-	entries, err := FetchCashflows(bondTicker)
+	entries, err := FetchCashflowEntries(bondTicker)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)

@@ -111,7 +111,7 @@ func parseCashflowDL(dl string) ([]CashflowEntry, error) {
 
 // FetchCashflows dado un bondTicker scrapea inversoy.com.ar y devuelve
 // los cupones futuros. Usa el HTML estático — no requiere browser.
-func FetchCashflows(bondTicker string) ([]CashflowEntry, error) {
+func FetchCashflowEntries(bondTicker string) ([]CashflowEntry, error) {
 	url := "https://www.inversoy.com.ar/bonos/" + bondTicker
 	html := fetchHTML(url)
 	if html == "" {

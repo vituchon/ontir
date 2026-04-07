@@ -66,12 +66,12 @@ func buildRows(bonds []StockField) []viewRow {
 	data := map[string]map[string]string{}
 
 	for _, b := range bonds {
-		if !seen[b.Symbol] {
-			seen[b.Symbol] = true
-			order = append(order, b.Symbol)
-			data[b.Symbol] = map[string]string{}
+		if !seen[b.Ticker] {
+			seen[b.Ticker] = true
+			order = append(order, b.Ticker)
+			data[b.Ticker] = map[string]string{}
 		}
-		data[b.Symbol][b.Name] = b.Value
+		data[b.Ticker][b.Name] = b.Value
 	}
 
 	var rows []viewRow
