@@ -19,7 +19,6 @@ func main() {
 		ticker      = flag.String("ticker", "", "Ticker específico. Con --cashflow: calcula TIR standalone. Solo: busca en el CSV.")
 		price       = flag.Float64("price", 0, "Precio de compra como decimal del VN (ej: 1.0854). Opcional con --cashflow.")
 		vn          = flag.Float64("vn", 10000, "Valor nominal en USD (default: 10000)")
-		output      = flag.String("output", "", "Exporta resultado a este archivo (con --ticker)")
 		file        = flag.String("file", defaultCSV, "Archivo CSV (default: "+defaultCSV+")")
 		pages       = flag.Int("pages", 25, "Páginas para FixedDiscovery")
 		dynamic     = flag.Bool("dynamic", false, "Usar DynamicDiscovery")
@@ -45,7 +44,6 @@ EJEMPLOS:
   ontir --fetch --cashflow --dynamic
   ontir --fetch --pages 50
   ontir --ticker ARC1O                       # buscar en el CSV
-  ontir --ticker ARC1O --output arc.csv      # exportar
   ontir --cashflow --ticker ARC1O            # Camino B standalone para un ticker
   ontir --cashflow --ticker ARC1O --price 1.0854
 
@@ -204,13 +202,6 @@ VIEWER (teclas):
 			fmt.Printf("  %-28s %s\n", b.Name, b.Value)
 		}
 		fmt.Println("  " + repeatStr("─", 50))
-		if *output != "" {
-			if err := writeCSV(result, *output); err != nil {
-				fmt.Fprintf(os.Stderr, "Error exportando: %v\n", err)
-				os.Exit(1)
-			}
-			fmt.Printf("\n✓ Exportado a: %s\n", *output)
-		}
 		return
 	}
 
