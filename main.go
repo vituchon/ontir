@@ -1,197 +1,162 @@
 package main
 
 import (
-	"encoding/csv"
+	"flag"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
-	"regexp"
-	"strings"
 	"time"
 )
 
-type Cashflow struct {
-	Symbol string
-	Name   string
-	Value  string
-}
+const version = "1.0.0"
 
-func fetchHTML(url string) string {
-	req, _ := http.NewRequest("GET", url, nil)
-	req.Header.Set("User-Agent", "Mozilla/5.0")
+func main() {
+	// ── Flags ──────────────────────────────────────────────────────────────────
+	var (
+		showVersion = flag.Bool("version", false, "Muestra la versión y sale")
+		doFetch     = flag.Bool("fetch", false, "Scrapea inversoy.com.ar y genera el CSV")
+		doView      = flag.Bool("view", false, "Abre el viewer TUI interactivo")
+		ticker      = flag.String("ticker", "", "Busca un ticker específico en el CSV")
+		output      = flag.String("output", "", "Exporta resultado a este archivo (usar con --ticker)")
+		file        = flag.String("file", defaultCSV, "Archivo CSV a usar (default: "+defaultCSV+")")
+		pages       = flag.Int("pages", 25, "Páginas fijas para FixedDiscovery")
+		dynamic     = flag.Bool("dynamic", false, "Usar DynamicDiscovery en vez de FixedDiscovery")
+		maxPages    = flag.Int("max-pages", 100, "Máximo de páginas para DynamicDiscovery")
+		delay       = flag.Int("delay", 300, "Delay entre requests en milisegundos")
+	)
 
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		fmt.Println("error:", err)
-		return ""
+	flag.Usage = func() {
+		fmt.Printf(`
+ontirs v%s — Scraper y viewer de Obligaciones Negociables (inversoy.com.ar)
+
+USO:
+  ontirs [flags]
+
+FLAGS:
+`, version)
+		flag.PrintDefaults()
+		fmt.Printf(`
+EJEMPLOS:
+  ontirs --version
+  ontirs --fetch                          # scrapea con FixedDiscovery (25 páginas)
+  ontirs --fetch --dynamic                # scrapea con DynamicDiscovery
+  ontirs --fetch --pages 50              # FixedDiscovery con 50 páginas
+  ontirs --fetch --dynamic --max-pages 200
+  ontirs --fetch --file mi_output.csv    # guardar en otro archivo
+  ontirs --view                           # viewer interactivo del CSV
+  ontirs --view --file otro.csv          # viewer de otro archivo
+  ontirs --ticker ARC1O                  # buscar una ON en el CSV
+  ontirs --ticker ARC1O --output arc.csv # exportar esa ON a CSV
+
+VIEWER (teclas):
+  ↑ ↓ j k     mover cursor
+  PgUp PgDn   saltar página
+  g / G       ir al inicio / fin
+  /           buscar por ticker
+  ESC         limpiar búsqueda
+  q           salir
+`)
 	}
-	defer resp.Body.Close()
 
-	body, _ := io.ReadAll(resp.Body)
-	return string(body)
-}
+	flag.Parse()
 
-func extractTable(html string) string {
-	start := strings.Index(html, "<table")
-	if start == -1 {
-		return ""
+	// ── --version ──────────────────────────────────────────────────────────────
+	if *showVersion {
+		fmt.Printf("ontirs v%s\n", version)
+		os.Exit(0)
 	}
 
-	end := strings.Index(html[start:], "</table>")
-	if end == -1 {
-		return ""
-	}
+	// ── --fetch ────────────────────────────────────────────────────────────────
+	if *doFetch {
+		var strategy DiscoveryStrategy
 
-	return html[start : start+end]
-}
+		if *dynamic {
+			fmt.Printf("Estrategia: DynamicDiscovery (max %d páginas)\n", *maxPages)
+			d := NewDynamicDiscovery(*maxPages)
+			d.Delay = time.Duration(*delay) * time.Millisecond
+			strategy = d
+		} else {
+			fmt.Printf("Estrategia: FixedDiscovery (%d páginas)\n", *pages)
+			f := NewFixedDiscovery(*pages)
+			f.Delay = time.Duration(*delay) * time.Millisecond
+			strategy = f
+		}
 
-func extractRows(table string) []string {
-	re := regexp.MustCompile(`(?s)<tr.*?>.*?</tr>`)
-	return re.FindAllString(table, -1)
-}
+		fmt.Println("Descubriendo ONs...")
+		symbols := strategy.Discover()
+		fmt.Printf("Total ONs encontradas: %d\n\n", len(symbols))
 
-func extractCols(row string) []string {
-	re := regexp.MustCompile(`(?s)<td.*?>(.*?)</td>`)
-	matches := re.FindAllStringSubmatch(row, -1)
-
-	var cols []string
-	for _, m := range matches {
-		cols = append(cols, clean(m[1]))
-	}
-	return cols
-}
-
-func clean(s string) string {
-	re := regexp.MustCompile(`<.*?>`)
-	s = re.ReplaceAllString(s, "")
-	return strings.TrimSpace(s)
-}
-
-func extractSymbolsFromPage(page int) []string {
-	url := fmt.Sprintf("https://www.inversoy.com.ar/?page=%d", page)
-
-	html := fetchHTML(url)
-	table := extractTable(html)
-	rows := extractRows(table)
-
-	var symbols []string
-
-	for _, row := range rows {
-		cols := extractCols(row)
-
-		if len(cols) > 0 {
-			symbol := cols[0]
-
-			// filtro básico
-			if len(symbol) >= 3 && len(symbol) <= 10 {
-				symbols = append(symbols, symbol)
+		fmt.Println("Scrapeando datos de cada ON...")
+		var all []StockField
+		for i, s := range symbols {
+			fmt.Printf("  [%d/%d] %s\n", i+1, len(symbols), s)
+			bonds := scrapeBond(s)
+			if len(bonds) == 0 {
+				fmt.Printf("         (sin datos)\n")
+				continue
 			}
+			all = append(all, bonds...)
+			time.Sleep(time.Duration(*delay) * time.Millisecond)
 		}
+
+		outFile := *file
+		if err := writeCSV(all, outFile); err != nil {
+			fmt.Fprintf(os.Stderr, "Error escribiendo CSV: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("\n✓ Listo: %s (%d instrumentos)\n", outFile, len(symbols))
+		return
 	}
 
-	return symbols
+	// ── --view ─────────────────────────────────────────────────────────────────
+	if *doView {
+		runViewer(*file)
+		return
+	}
+
+	// ── --ticker ───────────────────────────────────────────────────────────────
+	if *ticker != "" {
+		bonds, err := readCSV(*file)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error leyendo %s: %v\n", *file, err)
+			os.Exit(1)
+		}
+
+		result := filterByTicker(bonds, *ticker)
+		if len(result) == 0 {
+			fmt.Fprintf(os.Stderr, "Ticker %q no encontrado en %s\n", *ticker, *file)
+			os.Exit(1)
+		}
+
+		// mostrar en tabla ASCII
+		fmt.Printf("\n  Ticker: %s\n", (*ticker))
+		fmt.Println("  " + repeatStr("─", 50))
+		for _, b := range result {
+			fmt.Printf("  %-28s %s\n", b.Name, b.Value)
+		}
+		fmt.Println("  " + repeatStr("─", 50))
+
+		// exportar si se pidió
+		if *output != "" {
+			if err := writeCSV(result, *output); err != nil {
+				fmt.Fprintf(os.Stderr, "Error exportando: %v\n", err)
+				os.Exit(1)
+			}
+			fmt.Printf("\n✓ Exportado a: %s\n", *output)
+		}
+		return
+	}
+
+	// sin flags → mostrar ayuda
+	flag.Usage()
 }
 
-func extractDL(html string) string {
-	start := strings.Index(html, "<dl")
-	if start == -1 {
-		return ""
+func repeatStr(s string, n int) string {
+	result := ""
+	for i := 0; i < n; i++ {
+		result += s
 	}
-
-	end := strings.Index(html[start:], "</dl>")
-	if end == -1 {
-		return ""
-	}
-
-	return html[start : start+end]
-}
-
-func parseSymbolField(symbol string, dl string) []Cashflow {
-	var result []Cashflow
-
-	re := regexp.MustCompile(`<dt[^>]*>(.*?)</dt>\s*<dd[^>]*>(.*?)</dd>`)
-	matches := re.FindAllStringSubmatch(dl, -1)
-
-	for _, m := range matches {
-		name := clean(m[1])
-		value := clean(m[2])
-
-		if name != "" && value != "" {
-			result = append(result, Cashflow{
-				Symbol: symbol,
-				Name:   name,
-				Value:  value,
-			})
-		}
-	}
-
 	return result
 }
 
-func scrapeBond(symbol string) []Cashflow {
-	url := "https://www.inversoy.com.ar/bonos/" + symbol
-
-	html := fetchHTML(url)
-	dl := extractDL(html)
-
-	return parseSymbolField(symbol, dl)
-}
-
-func main() {
-	fmt.Println("Descubriendo ONs...")
-
-	seen := map[string]bool{}
-	var symbols []string
-
-	// 1. recorrer páginas
-	for i := 1; i <= 25; i++ {
-		fmt.Println("Page:", i)
-
-		pageSymbols := extractSymbolsFromPage(i)
-
-		for _, s := range pageSymbols {
-			if !seen[s] {
-				seen[s] = true
-				symbols = append(symbols, s)
-			}
-		}
-
-		time.Sleep(300 * time.Millisecond)
-	}
-
-	fmt.Println("Total ONs encontradas:", len(symbols))
-
-	// 2. scrapear cashflows
-	var all []Cashflow
-
-	for _, s := range symbols {
-		fmt.Println("Scrapeando:", s)
-
-		cf := scrapeBond(s)
-
-		if len(cf) == 0 {
-			fmt.Println("  (sin cashflows)")
-			continue
-		}
-
-		all = append(all, cf...)
-
-		time.Sleep(300 * time.Millisecond)
-	}
-
-	// 3. exportar CSV
-	file, _ := os.Create("cashflows.csv")
-	defer file.Close()
-
-	writer := csv.NewWriter(file)
-	defer writer.Flush()
-
-	writer.Write([]string{"Symbol", "Name", "Value"})
-
-	for _, c := range all {
-		writer.Write([]string{c.Symbol, c.Name, c.Value})
-	}
-
-	fmt.Println("Listo: cashflows.csv")
-}
+// defaultCSV es el nombre de archivo por defecto
+const defaultCSV = "tirs.csv"
