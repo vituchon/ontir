@@ -1,0 +1,14 @@
+# Compiled binary
+ontir
+
+# Generated output
+tirs.csv
+
+# Go module checksums
+go.sum
+
+# Claude Code workspace
+.claude/
+
+# Local notes
+recent-claude
